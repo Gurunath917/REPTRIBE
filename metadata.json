@@ -1,0 +1,6 @@
+{
+  "name": "REPTRIBE",
+  "description": "Different fitness levels. One shared goal. A cooperative multiplayer fitness web app designed for beginners and friend groups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

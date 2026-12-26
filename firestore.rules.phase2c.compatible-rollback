@@ -1,0 +1,1180 @@
+// REPTRIBE Phase 2C Compatible Rollback Rules (firestore.rules.phase2c.compatible-rollback)
+// Baseline: firestore.rules.phase2c.backup (UNTOUCHED).
+// Purpose: Allow the reconstructed Phase 2C recovery client to keep updating fitnessStats/summary
+//   docs that already carry optional Phase 2C.2A proof fields (lastAckSquadId, lastAckPulseId,
+//   lastClaimId) while forbidding creation, modification, or deletion of those fields and keeping
+//   all claimedTrophies markers locked and untouched.
+// NOT DEPLOYED during Phase 2C.2A.R preparation.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net: blocks all unrelated collections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Hardened Primitives ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSquadId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() == 8 && code.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function squadPath(squadId) {
+      return /databases/$(database)/documents/squads/$(squadId);
+    }
+
+    function memberPath(squadId, memberUid) {
+      return /databases/$(database)/documents/squads/$(squadId)/members/$(memberUid);
+    }
+
+    function privateInvitePath(squadId) {
+      return /databases/$(database)/documents/squads/$(squadId)/private/invite;
+    }
+
+    function membershipPath(userId) {
+      return /databases/$(database)/documents/memberships/$(userId);
+    }
+
+    function invitePath(code) {
+      return /databases/$(database)/documents/squadInvites/$(code);
+    }
+
+    function isSquadMember(squadId) {
+      return isSignedIn() && exists(memberPath(squadId, request.auth.uid));
+    }
+
+    // Verbatim constraints synced from firebase-blueprint.json (UserProfile)
+    function isValidAvatarId(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['lime-pulse', 'moss-glow', 'pine-core', 'volt-spark', 'sage-calm', 'mint-dash'];
+    }
+
+    function isValidExperience(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['beginner', 'intermediate', 'experienced'];
+    }
+
+    function isValidEnvironment(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['hostel', 'home', 'gym', 'outdoors'];
+    }
+
+    function isValidDuration(val) {
+      return val is int && val in [2, 5, 10, 20];
+    }
+
+    function isValidEmblemId(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['shield', 'flame', 'zap', 'compass', 'mountain', 'sparkles'];
+    }
+
+    function isValidNickname(val) {
+      return val is string
+        && val.size() >= 2
+        && val.size() <= 24
+        && val.matches("^[A-Za-z0-9][A-Za-z0-9 _\\-'.]{0,22}[A-Za-z0-9]$");
+    }
+
+    function isValidSquadName(val) {
+      return val is string
+        && val.size() >= 2
+        && val.size() <= 30
+        && val.matches("^[A-Za-z0-9][A-Za-z0-9 _\\-'.&]{0,28}[A-Za-z0-9]$");
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'nickname',
+          'avatarId',
+          'experienceLevel',
+          'preferredEnvironment',
+          'preferredDuration',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'nickname',
+          'avatarId',
+          'experienceLevel',
+          'preferredEnvironment',
+          'preferredDuration',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidNickname(data.nickname)
+        && isValidAvatarId(data.avatarId)
+        && isValidExperience(data.experienceLevel)
+        && isValidEnvironment(data.preferredEnvironment)
+        && isValidDuration(data.preferredDuration)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSquad(data, squadId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'emblemId',
+          'ownerUid',
+          'memberCount',
+          'maxMembers',
+          'weeklyTarget',
+          'status',
+          'lastActionUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'emblemId',
+          'ownerUid',
+          'memberCount',
+          'maxMembers',
+          'weeklyTarget',
+          'status',
+          'lastActionUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSquadId(data.id)
+        && data.id == squadId
+        && isValidSquadName(data.name)
+        && isValidEmblemId(data.emblemId)
+        && isValidId(data.ownerUid)
+        && data.memberCount is int
+        && data.memberCount >= 0
+        && data.memberCount <= 6
+        && data.maxMembers is int
+        && data.maxMembers == 6
+        && data.weeklyTarget is int
+        && data.weeklyTarget >= 2
+        && data.weeklyTarget <= 30
+        && data.status is string
+        && data.status in ['active', 'closed']
+        && ((data.status == 'active' && data.memberCount >= 1) || (data.status == 'closed' && data.memberCount == 0))
+        && (data.lastActionUid == null || isValidId(data.lastActionUid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, squadId, memberUid) {
+      return data.keys().hasAll([
+          'uid',
+          'squadId',
+          'nickname',
+          'avatarId',
+          'role',
+          'joinedInviteCode',
+          'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'squadId',
+          'nickname',
+          'avatarId',
+          'role',
+          'joinedInviteCode',
+          'joinedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == memberUid
+        && isValidSquadId(data.squadId)
+        && data.squadId == squadId
+        && isValidNickname(data.nickname)
+        && isValidAvatarId(data.avatarId)
+        && data.role is string
+        && data.role in ['owner', 'member']
+        && (data.joinedInviteCode == null || isValidInviteCode(data.joinedInviteCode))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidPrivateInvite(data) {
+      return data.keys().hasAll(['activeInviteCode', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['activeInviteCode', 'status', 'updatedAt'])
+        && data.status is string
+        && data.status in ['active', 'revoked']
+        && ((data.status == 'active' && isValidInviteCode(data.activeInviteCode))
+          || (data.status == 'revoked' && data.activeInviteCode == null))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data, userId) {
+      return data.keys().hasAll(['uid', 'squadId', 'role', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'squadId', 'role', 'joinedAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isValidSquadId(data.squadId)
+        && data.role is string
+        && data.role in ['owner', 'member']
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, inviteCode) {
+      return data.keys().hasAll(['code', 'squadId', 'ownerUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'squadId', 'ownerUid', 'status', 'createdAt', 'updatedAt'])
+        && isValidInviteCode(data.code)
+        && data.code == inviteCode
+        && isValidSquadId(data.squadId)
+        && isValidId(data.ownerUid)
+        && data.status is string
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJoinMemberAfter(data, squadId, memberUid) {
+      let inv = get(invitePath(data.joinedInviteCode)).data;
+      let sqBefore = get(squadPath(squadId)).data;
+      let sqAfter = getAfter(squadPath(squadId)).data;
+      let memshipAfter = getAfter(membershipPath(memberUid)).data;
+      return inv.status == 'active'
+        && inv.squadId == squadId
+        && sqBefore.status == 'active'
+        && sqBefore.memberCount < sqBefore.maxMembers
+        && sqAfter.memberCount == sqBefore.memberCount + 1
+        && memshipAfter.squadId == squadId
+        && memshipAfter.role == 'member';
+    }
+
+    function isValidJoinMember(data, squadId, memberUid) {
+      return data.role == 'member'
+        && isValidInviteCode(data.joinedInviteCode)
+        && isValidJoinMemberAfter(data, squadId, memberUid);
+    }
+
+    function isValidJoinSquad(squadId) {
+      let memAfter = getAfter(memberPath(squadId, request.auth.uid)).data;
+      let memshipAfter = getAfter(membershipPath(request.auth.uid)).data;
+      return !exists(memberPath(squadId, request.auth.uid))
+        && !exists(membershipPath(request.auth.uid))
+        && memAfter.role == 'member'
+        && memshipAfter.squadId == squadId
+        && memshipAfter.role == 'member';
+    }
+
+    // ---------- Phase 2A Collection: Private Guest Profiles ----------
+    // Note: Anonymous Auth users are intentionally supported per the no-mandatory-login brief.
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname',
+          'avatarId',
+          'experienceLevel',
+          'preferredEnvironment',
+          'preferredDuration',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---------- Phase 2B Collections: Live Squad Management ----------
+
+    match /squads/{squadId} {
+      allow list: if false;
+
+      // Active squad metadata contains zero invite codes and zero member lists.
+      // Non-members can only read a squad by exact ID (e.g. during transactional join),
+      // while members can always read their active or closed squad.
+      allow get: if isSignedIn()
+        && isValidSquadId(squadId)
+        && (isSquadMember(squadId) || existing().status == 'active');
+
+      // Atomic squad creation: creator becomes owner with memberCount == 1 and zero existing membership.
+      allow create: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isValidSquad(incoming(), squadId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().maxMembers == 6
+        && incoming().status == 'active'
+        && incoming().lastActionUid == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(membershipPath(request.auth.uid))
+        && getAfter(membershipPath(request.auth.uid)).data.squadId == squadId
+        && getAfter(membershipPath(request.auth.uid)).data.role == 'owner'
+        && getAfter(memberPath(squadId, request.auth.uid)).data.role == 'owner'
+        && getAfter(privateInvitePath(squadId)).data.status == 'active';
+
+      allow update: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isValidSquad(incoming(), squadId)
+        && incoming().id == existing().id
+        && incoming().maxMembers == existing().maxMembers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'active'
+        && (
+          // 1. Owner updates squad settings
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().memberCount == existing().memberCount
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'emblemId', 'weeklyTarget', 'updatedAt'])
+          )
+          // 2. Atomic join (+1 member, strictly capped at maxMembers == 6)
+          || (
+            existing().memberCount < existing().maxMembers
+            && incoming().memberCount == existing().memberCount + 1
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && isValidJoinSquad(squadId)
+          )
+          // 3. Atomic self-leave by non-owner (-1 member)
+          || (
+            existing().ownerUid != request.auth.uid
+            && existing().memberCount > 1
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && exists(memberPath(squadId, request.auth.uid))
+            && !existsAfter(memberPath(squadId, request.auth.uid))
+            && !existsAfter(membershipPath(request.auth.uid))
+          )
+          // 4. Atomic member removal by owner (-1 member, verified against lastActionUid)
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().memberCount > 1
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().status == 'active'
+            && isValidId(incoming().lastActionUid)
+            && incoming().lastActionUid != existing().ownerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'lastActionUid', 'updatedAt'])
+            && exists(memberPath(squadId, incoming().lastActionUid))
+            && !existsAfter(memberPath(squadId, incoming().lastActionUid))
+            && !existsAfter(membershipPath(incoming().lastActionUid))
+          )
+          // 5. Atomic ownership transfer to an existing member
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().ownerUid != existing().ownerUid
+            && incoming().memberCount == existing().memberCount
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+            && exists(memberPath(squadId, incoming().ownerUid))
+            && getAfter(memberPath(squadId, incoming().ownerUid)).data.role == 'owner'
+            && getAfter(memberPath(squadId, existing().ownerUid)).data.role == 'member'
+            && getAfter(membershipPath(incoming().ownerUid)).data.role == 'owner'
+            && getAfter(membershipPath(existing().ownerUid)).data.role == 'member'
+          )
+          // 6. Atomic close squad by owner when last remaining member
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().memberCount == 1
+            && incoming().memberCount == 0
+            && incoming().status == 'closed'
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberCount', 'updatedAt'])
+            && !existsAfter(memberPath(squadId, request.auth.uid))
+            && !existsAfter(membershipPath(request.auth.uid))
+            && getAfter(privateInvitePath(squadId)).data.status == 'revoked'
+            && getAfter(privateInvitePath(squadId)).data.activeInviteCode == null
+          )
+        );
+
+      allow delete: if false;
+
+      // ---------- Squad Member Roster (strictly members-only) ----------
+      match /members/{memberUid} {
+        allow get, list: if isSignedIn() && isValidSquadId(squadId) && isSquadMember(squadId);
+
+        allow create: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidMember(incoming(), squadId, memberUid)
+          && incoming().joinedAt == request.time
+          && (
+            // Owner bootstrap during atomic squad creation
+            (
+              incoming().role == 'owner'
+              && incoming().joinedInviteCode == null
+              && !exists(squadPath(squadId))
+              && getAfter(squadPath(squadId)).data.ownerUid == request.auth.uid
+              && getAfter(squadPath(squadId)).data.memberCount == 1
+              && getAfter(membershipPath(memberUid)).data.role == 'owner'
+            )
+            // Joining via an active, matching invite code
+            || isValidJoinMember(incoming(), squadId, memberUid)
+          );
+
+        allow update: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), squadId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().squadId == existing().squadId
+          && incoming().joinedInviteCode == existing().joinedInviteCode
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            // Member syncs own display info (nickname / avatarId)
+            (
+              memberUid == request.auth.uid
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatarId'])
+            )
+            // Owner transfers ownership (role swap synced with squad.ownerUid)
+            || (
+              get(squadPath(squadId)).data.ownerUid == request.auth.uid
+              && getAfter(squadPath(squadId)).data.ownerUid != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+              && (
+                (memberUid == request.auth.uid && incoming().role == 'member')
+                || (memberUid == getAfter(squadPath(squadId)).data.ownerUid && incoming().role == 'owner')
+              )
+            )
+          );
+
+        allow delete: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(memberUid)
+          && (
+            // Non-owner leaves squad
+            (
+              memberUid == request.auth.uid
+              && get(squadPath(squadId)).data.ownerUid != request.auth.uid
+              && getAfter(squadPath(squadId)).data.memberCount == get(squadPath(squadId)).data.memberCount - 1
+              && !existsAfter(membershipPath(memberUid))
+            )
+            // Owner removes a non-owner member
+            || (
+              get(squadPath(squadId)).data.ownerUid == request.auth.uid
+              && memberUid != request.auth.uid
+              && getAfter(squadPath(squadId)).data.memberCount == get(squadPath(squadId)).data.memberCount - 1
+              && getAfter(squadPath(squadId)).data.lastActionUid == memberUid
+              && !existsAfter(membershipPath(memberUid))
+            )
+            // Owner closes squad when last remaining member
+            || (
+              memberUid == request.auth.uid
+              && get(squadPath(squadId)).data.ownerUid == request.auth.uid
+              && get(squadPath(squadId)).data.memberCount == 1
+              && getAfter(squadPath(squadId)).data.status == 'closed'
+              && getAfter(squadPath(squadId)).data.memberCount == 0
+              && !existsAfter(membershipPath(memberUid))
+            )
+          );
+      }
+
+      // ---------- Member-only Invite Pointer (never readable by non-members) ----------
+      match /private/{docId} {
+        allow list: if false;
+        allow get: if docId == 'invite'
+          && isSignedIn()
+          && isValidSquadId(squadId)
+          && isSquadMember(squadId);
+
+        allow create: if docId == 'invite'
+          && isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidPrivateInvite(incoming())
+          && incoming().status == 'active'
+          && incoming().updatedAt == request.time
+          && !exists(squadPath(squadId))
+          && getAfter(squadPath(squadId)).data.ownerUid == request.auth.uid
+          && getAfter(invitePath(incoming().activeInviteCode)).data.squadId == squadId
+          && getAfter(invitePath(incoming().activeInviteCode)).data.status == 'active';
+
+        allow update: if docId == 'invite'
+          && isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidPrivateInvite(incoming())
+          && incoming().updatedAt == request.time
+          && get(squadPath(squadId)).data.ownerUid == request.auth.uid
+          && (
+            // Revoke current active invite (or keep revoked on squad close)
+            (
+              incoming().status == 'revoked'
+              && incoming().activeInviteCode == null
+              && (
+                existing().activeInviteCode == null
+                || getAfter(invitePath(existing().activeInviteCode)).data.status == 'revoked'
+              )
+            )
+            // Regenerate to a brand-new active invite and revoke previous one
+            || (
+              incoming().status == 'active'
+              && incoming().activeInviteCode != existing().activeInviteCode
+              && getAfter(invitePath(incoming().activeInviteCode)).data.squadId == squadId
+              && getAfter(invitePath(incoming().activeInviteCode)).data.status == 'active'
+              && (
+                existing().activeInviteCode == null
+                || getAfter(invitePath(existing().activeInviteCode)).data.status == 'revoked'
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // ---------- Single Active Membership Index (owner-read, never listable) ----------
+    match /memberships/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidMembership(incoming(), userId)
+        && incoming().joinedAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(memberPath(incoming().squadId, userId)).data.role == incoming().role;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidMembership(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().squadId == existing().squadId
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+        && get(squadPath(existing().squadId)).data.ownerUid == request.auth.uid
+        && getAfter(squadPath(existing().squadId)).data.ownerUid != request.auth.uid
+        && (
+          (userId == request.auth.uid && incoming().role == 'member')
+          || (userId == getAfter(squadPath(existing().squadId)).data.ownerUid && incoming().role == 'owner')
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(userId)
+        && (
+          // Non-owner leaves squad
+          (
+            isOwner(userId)
+            && get(squadPath(existing().squadId)).data.ownerUid != request.auth.uid
+            && !existsAfter(memberPath(existing().squadId, userId))
+          )
+          // Owner removes a non-owner member
+          || (
+            get(squadPath(existing().squadId)).data.ownerUid == request.auth.uid
+            && userId != request.auth.uid
+            && !existsAfter(memberPath(existing().squadId, userId))
+          )
+          // Owner closes squad when last remaining member
+          || (
+            isOwner(userId)
+            && get(squadPath(existing().squadId)).data.ownerUid == request.auth.uid
+            && get(squadPath(existing().squadId)).data.memberCount == 1
+            && getAfter(squadPath(existing().squadId)).data.status == 'closed'
+          )
+        );
+    }
+
+    // ---------- Unenumerable Invite Code Lookup ----------
+    match /squadInvites/{inviteCode} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+
+      allow create: if isSignedIn()
+        && isValidInviteCode(inviteCode)
+        && isValidInvite(incoming(), inviteCode)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(squadPath(incoming().squadId)).data.ownerUid == request.auth.uid
+        && getAfter(squadPath(incoming().squadId)).data.status == 'active'
+        && getAfter(privateInvitePath(incoming().squadId)).data.activeInviteCode == inviteCode;
+
+      allow update: if isSignedIn()
+        && isValidInviteCode(inviteCode)
+        && isValidInvite(incoming(), inviteCode)
+        && existing().ownerUid == request.auth.uid
+        && incoming().code == existing().code
+        && incoming().squadId == existing().squadId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Owner revokes invite code
+          (
+            existing().status == 'active'
+            && incoming().status == 'revoked'
+            && incoming().ownerUid == existing().ownerUid
+          )
+          // Owner transfers ownership and syncs invite ownerUid
+          || (
+            incoming().status == existing().status
+            && incoming().ownerUid != existing().ownerUid
+            && incoming().ownerUid == getAfter(squadPath(existing().squadId)).data.ownerUid
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------- Phase 2C Helpers: IST Calendar, Fitness, Weeks, Pulses, Activity ----------
+
+    function istNow() {
+      return request.time + duration.value(330, 'm');
+    }
+
+    function formatDateKeyFromTs(ts) {
+      return string(ts.year()) + '-'
+        + (ts.month() < 10 ? '0' + string(ts.month()) : string(ts.month())) + '-'
+        + (ts.day() < 10 ? '0' + string(ts.day()) : string(ts.day()));
+    }
+
+    function currentIstDateKey() {
+      return formatDateKeyFromTs(istNow());
+    }
+
+    function currentIstWeekStartKey() {
+      let ist = istNow();
+      let daysSinceMonday = ist.dayOfWeek() - 1;
+      return formatDateKeyFromTs(ist - duration.value(daysSinceMonday * 1440, 'm'));
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function dailyActivityPath(userId, dateKey) {
+      return /databases/$(database)/documents/users/$(userId)/dailyActivity/$(dateKey);
+    }
+
+    function weekPath(squadId, weekStartKey) {
+      return /databases/$(database)/documents/squads/$(squadId)/weeks/$(weekStartKey);
+    }
+
+    function creditPath(squadId, weekStartKey, creditId) {
+      return /databases/$(database)/documents/squads/$(squadId)/weeks/$(weekStartKey)/credits/$(creditId);
+    }
+
+    function pulsePath(squadId, pulseId) {
+      return /databases/$(database)/documents/squads/$(squadId)/pulses/$(pulseId);
+    }
+
+    function isValidBadgeList(list) {
+      return list is list
+        && list.size() <= 5
+        && list.hasOnly([
+          'first-step',
+          'first-pulse',
+          'seven-day-consistency',
+          'comeback-champion',
+          'squad-champion'
+        ]);
+    }
+
+    function isValidPulseMessagePair(msgId, msgText) {
+      return (msgId == 'small-win' && msgText == 'Cheering for your next small win!')
+        || (msgId == 'two-minutes' && msgText == 'Even two quiet minutes counts today.')
+        || (msgId == 'battery-glow' && msgText == 'Keeping our battery glowing together.')
+        || (msgId == 'steady-pace' && msgText == 'Proud of you for showing up at your pace.');
+    }
+
+    function isValidDailyActivity(data, userId, dateKey) {
+      return data.keys().hasAll([
+          'uid', 'dateKey', 'weekStartKey', 'status', 'missionId', 'missionTitle',
+          'durationMinutes', 'durationSec', 'isComeback', 'squadId',
+          'squadCreditGranted', 'pulseSent', 'pulseId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'dateKey', 'weekStartKey', 'status', 'missionId', 'missionTitle',
+          'durationMinutes', 'durationSec', 'isComeback', 'squadId',
+          'squadCreditGranted', 'pulseSent', 'pulseId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.dateKey == dateKey
+        && isValidDateKey(data.dateKey)
+        && isValidDateKey(data.weekStartKey)
+        && data.status in ['completed', 'rest']
+        && (data.missionId == null || (data.missionId is string && data.missionId.size() <= 64))
+        && (data.missionTitle == null || (data.missionTitle is string && data.missionTitle.size() <= 60))
+        && data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 20
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 1800
+        && data.isComeback is bool
+        && (data.squadId == null || isValidSquadId(data.squadId))
+        && data.squadCreditGranted is bool
+        && data.pulseSent is bool
+        && (data.pulseId == null || (data.pulseId is string && data.pulseId.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFitnessStats(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'currentStreak', 'longestStreak', 'lastActiveDateKey', 'lastCompletedDateKey',
+          'totalCompletedMissions', 'totalSquadContributions', 'pulsesSent', 'pulsesReceived',
+          'comebacks', 'historicalWeeksWon', 'unlockedBadgeIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'currentStreak', 'longestStreak', 'lastActiveDateKey', 'lastCompletedDateKey',
+          'totalCompletedMissions', 'totalSquadContributions', 'pulsesSent', 'pulsesReceived',
+          'comebacks', 'historicalWeeksWon', 'unlockedBadgeIds', 'updatedAt',
+          'lastAckSquadId', 'lastAckPulseId', 'lastClaimId'
+        ])
+        && data.uid == userId
+        && data.currentStreak is int && data.currentStreak >= 0
+        && data.longestStreak is int && data.longestStreak >= data.currentStreak
+        && (data.lastActiveDateKey == null || isValidDateKey(data.lastActiveDateKey))
+        && (data.lastCompletedDateKey == null || isValidDateKey(data.lastCompletedDateKey))
+        && data.totalCompletedMissions is int && data.totalCompletedMissions >= 0
+        && data.totalSquadContributions is int && data.totalSquadContributions >= 0
+        && data.pulsesSent is int && data.pulsesSent >= 0
+        && data.pulsesReceived is int && data.pulsesReceived >= 0
+        && data.comebacks is int && data.comebacks >= 0
+        && data.historicalWeeksWon is int && data.historicalWeeksWon >= 0
+        && isValidBadgeList(data.unlockedBadgeIds)
+        && (data.get('lastAckSquadId', null) == null || isValidSquadId(data.lastAckSquadId))
+        && (data.get('lastAckPulseId', null) == null || (data.lastAckPulseId is string && data.lastAckPulseId.size() >= 12 && data.lastAckPulseId.size() <= 160))
+        && (data.get('lastClaimId', null) == null || (isValidId(data.lastClaimId) && data.lastClaimId.size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBadgeRequirements(data) {
+      return (!data.unlockedBadgeIds.hasAny(['first-step']) || data.totalCompletedMissions >= 1)
+        && (!data.unlockedBadgeIds.hasAny(['first-pulse']) || data.pulsesSent >= 1)
+        && (!data.unlockedBadgeIds.hasAny(['seven-day-consistency']) || data.longestStreak >= 7)
+        && (!data.unlockedBadgeIds.hasAny(['comeback-champion']) || data.comebacks >= 1)
+        && (!data.unlockedBadgeIds.hasAny(['squad-champion']) || data.historicalWeeksWon >= 1);
+    }
+
+    function isValidSquadWeek(data, squadId, weekStartKey) {
+      return data.keys().hasAll([
+          'squadId', 'weekStartKey', 'completedContributions', 'target',
+          'pendingNextWeekTarget', 'trophyUnlocked', 'trophyUnlockedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'squadId', 'weekStartKey', 'completedContributions', 'target',
+          'pendingNextWeekTarget', 'trophyUnlocked', 'trophyUnlockedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.squadId == squadId
+        && data.weekStartKey == weekStartKey
+        && isValidDateKey(data.weekStartKey)
+        && data.completedContributions is int
+        && data.completedContributions >= 0
+        && data.completedContributions <= 42
+        && data.target is int
+        && data.target >= 2
+        && data.target <= 30
+        && (data.pendingNextWeekTarget == null
+          || (data.pendingNextWeekTarget is int && data.pendingNextWeekTarget >= 2 && data.pendingNextWeekTarget <= 30))
+        && data.trophyUnlocked is bool
+        && (data.trophyUnlockedAt == null || data.trophyUnlockedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPulse(data, squadId, pulseId) {
+      return data.keys().hasAll([
+          'id', 'squadId', 'senderUid', 'senderNickname', 'senderAvatarId',
+          'recipientUid', 'recipientNickname', 'recipientAvatarId',
+          'messageId', 'messageText', 'dateKey', 'status',
+          'expiresAt', 'createdAt', 'acknowledgedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'squadId', 'senderUid', 'senderNickname', 'senderAvatarId',
+          'recipientUid', 'recipientNickname', 'recipientAvatarId',
+          'messageId', 'messageText', 'dateKey', 'status',
+          'expiresAt', 'createdAt', 'acknowledgedAt'
+        ])
+        && data.id == pulseId
+        && data.squadId == squadId
+        && isValidId(data.senderUid)
+        && isValidNickname(data.senderNickname)
+        && isValidAvatarId(data.senderAvatarId)
+        && isValidId(data.recipientUid)
+        && data.senderUid != data.recipientUid
+        && isValidNickname(data.recipientNickname)
+        && isValidAvatarId(data.recipientAvatarId)
+        && isValidPulseMessagePair(data.messageId, data.messageText)
+        && isValidDateKey(data.dateKey)
+        && data.status in ['sent', 'acknowledged']
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && (data.acknowledgedAt == null || data.acknowledgedAt is timestamp);
+    }
+
+    function isValidActivityEvent(data, squadId, eventId) {
+      return data.keys().hasAll([
+          'id', 'squadId', 'type', 'actorUid', 'actorNickname',
+          'targetNickname', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'squadId', 'type', 'actorUid', 'actorNickname',
+          'targetNickname', 'summary', 'createdAt'
+        ])
+        && data.id == eventId
+        && data.squadId == squadId
+        && data.type in ['join', 'mission', 'comeback', 'pulse', 'trophy']
+        && isValidId(data.actorUid)
+        && isValidNickname(data.actorNickname)
+        && (data.targetNickname == null || isValidNickname(data.targetNickname))
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 140
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Phase 2C Collections: User Daily Activity & Fitness Stats ----------
+
+    match /users/{userId}/dailyActivity/{dateKey} {
+      allow get, list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && dateKey == currentIstDateKey()
+        && isValidDailyActivity(incoming(), userId, dateKey)
+        && incoming().weekStartKey == currentIstWeekStartKey()
+        && incoming().pulseSent == false
+        && incoming().pulseId == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().status == 'rest'
+            && incoming().squadId == null
+            && incoming().squadCreditGranted == false
+            && incoming().durationMinutes == 0
+            && incoming().durationSec == 0
+            && incoming().isComeback == false
+          )
+          || (
+            incoming().status == 'completed'
+            && incoming().durationSec >= 60
+            && (
+              (incoming().squadCreditGranted == false && incoming().squadId == null)
+              || (
+                incoming().squadCreditGranted == true
+                && isValidSquadId(incoming().squadId)
+                && isSquadMember(incoming().squadId)
+                && existsAfter(creditPath(incoming().squadId, incoming().weekStartKey, userId + '_' + dateKey))
+              )
+            )
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && dateKey == currentIstDateKey()
+        && isValidDailyActivity(incoming(), userId, dateKey)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Convert today's rest day -> completed mission (+1 credit if in squad)
+          (
+            existing().status == 'rest'
+            && incoming().status == 'completed'
+            && incoming().weekStartKey == existing().weekStartKey
+            && incoming().pulseSent == false
+            && incoming().pulseId == null
+            && incoming().durationSec >= 60
+            && (
+              (incoming().squadCreditGranted == false && incoming().squadId == null)
+              || (
+                incoming().squadCreditGranted == true
+                && isValidSquadId(incoming().squadId)
+                && isSquadMember(incoming().squadId)
+                && existsAfter(creditPath(incoming().squadId, incoming().weekStartKey, userId + '_' + dateKey))
+              )
+            )
+          )
+          // Mark today's completed mission as having sent its single outgoing pulse
+          || (
+            existing().status == 'completed'
+            && existing().squadCreditGranted == true
+            && existing().pulseSent == false
+            && incoming().status == 'completed'
+            && incoming().pulseSent == true
+            && incoming().pulseId == userId + '_' + dateKey
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pulseSent', 'pulseId', 'updatedAt'])
+            && existsAfter(pulsePath(existing().squadId, incoming().pulseId))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /users/{userId}/fitnessStats/{docId} {
+      allow get: if docId == 'summary' && isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if docId == 'summary'
+        && isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidFitnessStats(incoming(), userId)
+        && isValidBadgeRequirements(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().totalCompletedMissions in [0, 1]
+        && incoming().totalSquadContributions in [0, 1]
+        && incoming().currentStreak in [0, 1]
+        && incoming().pulsesSent == 0
+        && incoming().pulsesReceived in [0, 1]
+        && incoming().comebacks in [0, 1]
+        && incoming().historicalWeeksWon in [0, 1]
+        && !incoming().keys().hasAny(['lastAckSquadId', 'lastAckPulseId', 'lastClaimId'])
+        && (
+          incoming().totalCompletedMissions == 0
+          || getAfter(dailyActivityPath(userId, currentIstDateKey())).data.status == 'completed'
+        );
+
+      allow update: if docId == 'summary'
+        && isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidFitnessStats(incoming(), userId)
+        && isValidBadgeRequirements(incoming())
+        && incoming().updatedAt == request.time
+        && !incoming().diff(existing()).affectedKeys().hasAny(['lastAckSquadId', 'lastAckPulseId', 'lastClaimId'])
+        && incoming().unlockedBadgeIds.hasAll(existing().unlockedBadgeIds)
+        && incoming().longestStreak >= existing().longestStreak
+        && (incoming().totalCompletedMissions - existing().totalCompletedMissions) in [0, 1]
+        && (incoming().totalSquadContributions - existing().totalSquadContributions) in [0, 1]
+        && (incoming().pulsesSent - existing().pulsesSent) in [0, 1]
+        && (incoming().pulsesReceived - existing().pulsesReceived) in [0, 1]
+        && (incoming().comebacks - existing().comebacks) in [0, 1]
+        && (incoming().historicalWeeksWon - existing().historicalWeeksWon) in [0, 1]
+        && (
+          incoming().totalCompletedMissions == existing().totalCompletedMissions
+          || (
+            getAfter(dailyActivityPath(userId, currentIstDateKey())).data.status == 'completed'
+            && (!exists(dailyActivityPath(userId, currentIstDateKey()))
+              || get(dailyActivityPath(userId, currentIstDateKey())).data.status == 'rest')
+          )
+        )
+        && (
+          incoming().totalSquadContributions == existing().totalSquadContributions
+          || incoming().totalCompletedMissions == existing().totalCompletedMissions + 1
+        )
+        && (
+          incoming().comebacks == existing().comebacks
+          || (
+            incoming().totalCompletedMissions == existing().totalCompletedMissions + 1
+            && getAfter(dailyActivityPath(userId, currentIstDateKey())).data.isComeback == true
+          )
+        )
+        && (
+          incoming().pulsesSent == existing().pulsesSent
+          || (
+            getAfter(dailyActivityPath(userId, currentIstDateKey())).data.pulseSent == true
+            && get(dailyActivityPath(userId, currentIstDateKey())).data.pulseSent == false
+          )
+        )
+        && (
+          incoming().currentStreak <= existing().currentStreak
+          || (
+            incoming().currentStreak == existing().currentStreak + 1
+            && incoming().totalCompletedMissions == existing().totalCompletedMissions + 1
+          )
+          || (
+            incoming().currentStreak == 1
+            && incoming().totalCompletedMissions == existing().totalCompletedMissions + 1
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Compatible rollback lock: preserve candidate-created claim markers without allowing reads, new claims, edits, or deletes.
+    match /users/{userId}/claimedTrophies/{claimId} {
+      allow read, write: if false;
+    }
+
+    // ---------- Phase 2C Collections: Squad Weeks, Credits, Pulses, Activity ----------
+
+    match /squads/{squadId}/weeks/{weekStartKey} {
+      allow get, list: if isSignedIn() && isValidSquadId(squadId) && isSquadMember(squadId);
+
+      allow create: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isSquadMember(squadId)
+        && weekStartKey == currentIstWeekStartKey()
+        && isValidSquadWeek(incoming(), squadId, weekStartKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().target == get(squadPath(squadId)).data.weeklyTarget
+        && (
+          (
+            incoming().completedContributions == 1
+            && existsAfter(creditPath(squadId, weekStartKey, request.auth.uid + '_' + currentIstDateKey()))
+            && (incoming().trophyUnlocked == (incoming().completedContributions >= incoming().target))
+          )
+          || (
+            incoming().completedContributions == 0
+            && get(squadPath(squadId)).data.ownerUid == request.auth.uid
+            && incoming().trophyUnlocked == false
+            && incoming().trophyUnlockedAt == null
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isSquadMember(squadId)
+        && weekStartKey == currentIstWeekStartKey()
+        && isValidSquadWeek(incoming(), squadId, weekStartKey)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Member contributes +1 credit atomically with immutable credit marker
+          (
+            incoming().completedContributions == existing().completedContributions + 1
+            && incoming().target == existing().target
+            && incoming().pendingNextWeekTarget == existing().pendingNextWeekTarget
+            && existsAfter(creditPath(squadId, weekStartKey, request.auth.uid + '_' + currentIstDateKey()))
+            && (!existing().trophyUnlocked || incoming().trophyUnlocked)
+            && (incoming().trophyUnlocked == (existing().trophyUnlocked || incoming().completedContributions >= incoming().target))
+          )
+          // Owner adjusts target immediately when week has 0 contributions
+          || (
+            get(squadPath(squadId)).data.ownerUid == request.auth.uid
+            && existing().completedContributions == 0
+            && incoming().completedContributions == 0
+            && incoming().trophyUnlocked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['target', 'pendingNextWeekTarget', 'updatedAt'])
+          )
+          // Owner schedules next week's target once contributions exist
+          || (
+            get(squadPath(squadId)).data.ownerUid == request.auth.uid
+            && existing().completedContributions > 0
+            && incoming().target == existing().target
+            && incoming().completedContributions == existing().completedContributions
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pendingNextWeekTarget', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /credits/{creditId} {
+        allow get, list: if isSignedIn() && isValidSquadId(squadId) && isSquadMember(squadId);
+
+        allow create: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isSquadMember(squadId)
+          && weekStartKey == currentIstWeekStartKey()
+          && creditId == request.auth.uid + '_' + currentIstDateKey()
+          && incoming().keys().hasAll(['uid', 'squadId', 'dateKey', 'weekStartKey', 'isComeback', 'durationSec', 'creditedAt'])
+          && incoming().keys().hasOnly(['uid', 'squadId', 'dateKey', 'weekStartKey', 'isComeback', 'durationSec', 'creditedAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().squadId == squadId
+          && incoming().dateKey == currentIstDateKey()
+          && incoming().weekStartKey == weekStartKey
+          && incoming().isComeback is bool
+          && incoming().durationSec is int && incoming().durationSec >= 60 && incoming().durationSec <= 1800
+          && incoming().creditedAt == request.time
+          && getAfter(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.squadId == squadId
+          && getAfter(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.squadCreditGranted == true
+          && getAfter(weekPath(squadId, weekStartKey)).data.completedContributions
+            == (exists(weekPath(squadId, weekStartKey))
+              ? get(weekPath(squadId, weekStartKey)).data.completedContributions + 1
+              : 1);
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /squads/{squadId}/pulses/{pulseId} {
+      allow get, list: if isSignedIn() && isValidSquadId(squadId) && isSquadMember(squadId);
+
+      allow create: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isSquadMember(squadId)
+        && pulseId == request.auth.uid + '_' + currentIstDateKey()
+        && isValidPulse(incoming(), squadId, pulseId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().dateKey == currentIstDateKey()
+        && incoming().status == 'sent'
+        && incoming().acknowledgedAt == null
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time + duration.value(23, 'h') + duration.value(55, 'm')
+        && incoming().expiresAt < request.time + duration.value(24, 'h') + duration.value(5, 'm')
+        && exists(memberPath(squadId, incoming().recipientUid))
+        && get(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.status == 'completed'
+        && get(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.squadCreditGranted == true
+        && get(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.squadId == squadId
+        && get(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.pulseSent == false
+        && getAfter(dailyActivityPath(request.auth.uid, currentIstDateKey())).data.pulseSent == true;
+
+      allow update: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isSquadMember(squadId)
+        && existing().recipientUid == request.auth.uid
+        && existing().status == 'sent'
+        && incoming().status == 'acknowledged'
+        && incoming().acknowledgedAt == request.time
+        && request.time < existing().expiresAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedAt']);
+
+      allow delete: if false;
+    }
+
+    match /squads/{squadId}/activity/{eventId} {
+      allow get, list: if isSignedIn() && isValidSquadId(squadId) && isSquadMember(squadId);
+
+      allow create: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isValidActivityEvent(incoming(), squadId, eventId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isSquadMember(squadId) && incoming().type in ['mission', 'comeback'] && eventId == 'mission_' + request.auth.uid + '_' + currentIstDateKey())
+          || (isSquadMember(squadId) && incoming().type == 'pulse' && eventId == 'pulse_' + request.auth.uid + '_' + currentIstDateKey())
+          || (isSquadMember(squadId) && incoming().type == 'trophy' && eventId == 'trophy_' + currentIstWeekStartKey() && getAfter(weekPath(squadId, currentIstWeekStartKey())).data.trophyUnlocked == true)
+          || ((isSquadMember(squadId) || existsAfter(memberPath(squadId, request.auth.uid))) && incoming().type == 'join' && eventId.matches('^join_' + request.auth.uid + '(_[0-9]+)?$'))
+        );
+
+      allow update, delete: if false;
+    }
+  }
+}

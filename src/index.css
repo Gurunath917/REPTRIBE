@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@theme {
+  --color-rep-bg: #050706;
+  --color-rep-glow: #101A10;
+  --color-rep-card-start: #0E1410;
+  --color-rep-card-end: #151F16;
+  --color-rep-lime: #B7FF00;
+  --color-rep-text: #F4F7F2;
+  --color-rep-muted: #A4AEA5;
+  --color-rep-btn-text: #101800;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #050706;
+    color: #F4F7F2;
+    font-family: "Manrope", system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.rep-card {
+  background: linear-gradient(155deg, #0E1410 0%, #151F16 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+}
+
+.rep-card-soft {
+  background: rgba(14, 20, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+}
+
+.rep-btn-primary {
+  background-color: #B7FF00;
+  color: #101800;
+  border-radius: 14px;
+  min-height: 52px;
+  font-weight: 700;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease, opacity 150ms ease;
+}
+
+.rep-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.rep-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.rep-btn-secondary {
+  background-color: rgba(14, 20, 16, 0.65);
+  color: #F4F7F2;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  min-height: 46px;
+  font-weight: 600;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease;
+}
+
+.rep-btn-secondary:hover:not(:disabled) {
+  background-color: rgba(21, 31, 22, 0.9);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.rep-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.rep-pill-action {
+  background-color: #B7FF00;
+  color: #101800;
+  border-radius: 9999px;
+  font-weight: 700;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
+}
+
+.rep-pill-action:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.rep-pill-action:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.rep-glass-nav {
+  background: rgba(12, 18, 13, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+}
+
+.rep-ambient-top {
+  background: radial-gradient(ellipse 90% 42% at 50% -6%, #182C17 0%, #101A10 38%, rgba(5, 7, 6, 0) 74%);
+}
+
+.rep-desktop-backdrop {
+  background-color: #050706;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(16, 26, 16, 0.92) 0%, rgba(5, 7, 6, 0.98) 52%, #040605 100%),
+    linear-gradient(rgba(183, 255, 0, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(183, 255, 0, 0.018) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

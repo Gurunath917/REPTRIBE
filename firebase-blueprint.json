@@ -1,0 +1,516 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private, non-PII profile and mission preferences for an authenticated guest user in REPTRIBE Phase 2A. Earned rewards, streaks, and squad progress are intentionally excluded.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Publicly safe chosen or generated nickname (no real full name, email, or phone).",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _\\-'.]{0,22}[A-Za-z0-9]$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Identifier for a preset geometric avatar style.",
+          "enum": [
+            "lime-pulse",
+            "moss-glow",
+            "pine-core",
+            "volt-spark",
+            "sage-calm",
+            "mint-dash"
+          ],
+          "maxLength": 24
+        },
+        "experienceLevel": {
+          "type": "string",
+          "description": "Self-selected fitness experience level for mission recommendations.",
+          "enum": [
+            "beginner",
+            "intermediate",
+            "experienced"
+          ],
+          "maxLength": 24
+        },
+        "preferredEnvironment": {
+          "type": "string",
+          "description": "Preferred workout environment for mission generation.",
+          "enum": [
+            "hostel",
+            "home",
+            "gym",
+            "outdoors"
+          ],
+          "maxLength": 24
+        },
+        "preferredDuration": {
+          "type": "integer",
+          "description": "Preferred daily mission duration in minutes.",
+          "enum": [2, 5, 10, 20]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-generated creation timestamp (immutable after create)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-generated last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "avatarId",
+        "experienceLevel",
+        "preferredEnvironment",
+        "preferredDuration",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Squad": {
+      "title": "Squad",
+      "description": "Live cooperative squad metadata without invite codes or member lists (Phase 2B).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _\\-'.&]{0,28}[A-Za-z0-9]$"
+        },
+        "emblemId": {
+          "type": "string",
+          "enum": ["shield", "flame", "zap", "compass", "mountain", "sparkles"],
+          "maxLength": 24
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "maxMembers": {
+          "type": "integer",
+          "enum": [6]
+        },
+        "weeklyTarget": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "maxLength": 16
+        },
+        "lastActionUid": {
+          "type": ["string", "null"],
+          "description": "Opaque UID recorded atomically on member removal for server-side decrement verification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "emblemId",
+        "ownerUid",
+        "memberCount",
+        "maxMembers",
+        "weeklyTarget",
+        "status",
+        "lastActionUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SquadMember": {
+      "title": "SquadMember",
+      "description": "Minimal non-PII squad membership entry visible only to members of the same squad.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _\\-'.]{0,22}[A-Za-z0-9]$"
+        },
+        "avatarId": {
+          "type": "string",
+          "enum": [
+            "lime-pulse",
+            "moss-glow",
+            "pine-core",
+            "volt-spark",
+            "sage-calm",
+            "mint-dash"
+          ],
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"],
+          "maxLength": 16
+        },
+        "joinedInviteCode": {
+          "type": ["string", "null"],
+          "description": "Invite code presented at join time (null for creator bootstrap)."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "squadId",
+        "nickname",
+        "avatarId",
+        "role",
+        "joinedInviteCode",
+        "joinedAt"
+      ]
+    },
+    "SquadPrivateInvite": {
+      "title": "SquadPrivateInvite",
+      "description": "Current active or revoked invite state visible strictly to current squad members.",
+      "type": "object",
+      "properties": {
+        "activeInviteCode": {
+          "type": ["string", "null"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["activeInviteCode", "status", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Single-active-squad index document keyed strictly by authenticated user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"],
+          "maxLength": 16
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "squadId", "role", "joinedAt", "updatedAt"]
+    },
+    "SquadInvite": {
+      "title": "SquadInvite",
+      "description": "Unenumerable lookup document mapping an 8-character unpredictable invite code to a squad ID and status.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$"
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "squadId", "ownerUid", "status", "createdAt", "updatedAt"]
+    },
+    "DailyActivity": {
+      "title": "DailyActivity",
+      "description": "Deterministic IST-dated daily completion or rest record (one doc per user per day) guaranteeing max 1 core credit per day.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "weekStartKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["completed", "rest"] },
+        "missionId": { "type": ["string", "null"], "maxLength": 64 },
+        "missionTitle": { "type": ["string", "null"], "maxLength": 60 },
+        "durationMinutes": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "durationSec": { "type": "integer", "minimum": 0, "maximum": 1800 },
+        "isComeback": { "type": "boolean" },
+        "squadId": { "type": ["string", "null"], "maxLength": 64 },
+        "squadCreditGranted": { "type": "boolean" },
+        "pulseSent": { "type": "boolean" },
+        "pulseId": { "type": ["string", "null"], "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "dateKey", "weekStartKey", "status", "missionId", "missionTitle",
+        "durationMinutes", "durationSec", "isComeback", "squadId",
+        "squadCreditGranted", "pulseSent", "pulseId", "createdAt", "updatedAt"
+      ]
+    },
+    "FitnessStats": {
+      "title": "FitnessStats",
+      "description": "Owner-private summary of streaks, totals, and unlocked achievements.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentStreak": { "type": "integer", "minimum": 0 },
+        "longestStreak": { "type": "integer", "minimum": 0 },
+        "lastActiveDateKey": { "type": ["string", "null"] },
+        "lastCompletedDateKey": { "type": ["string", "null"] },
+        "totalCompletedMissions": { "type": "integer", "minimum": 0 },
+        "totalSquadContributions": { "type": "integer", "minimum": 0 },
+        "pulsesSent": { "type": "integer", "minimum": 0 },
+        "pulsesReceived": { "type": "integer", "minimum": 0 },
+        "comebacks": { "type": "integer", "minimum": 0 },
+        "historicalWeeksWon": { "type": "integer", "minimum": 0 },
+        "unlockedBadgeIds": { "type": "array", "maxItems": 5 },
+        "lastAckSquadId": { "type": ["string", "null"], "maxLength": 64, "description": "Optional atomic proof pointer to the most recently acknowledged incoming Pulse squad." },
+        "lastAckPulseId": { "type": ["string", "null"], "maxLength": 160, "description": "Optional atomic proof pointer to the most recently acknowledged incoming Pulse ID." },
+        "lastClaimId": { "type": ["string", "null"], "maxLength": 80, "description": "Optional atomic proof pointer to the most recently claimed Squad Champion trophy ID." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "currentStreak", "longestStreak", "lastActiveDateKey", "lastCompletedDateKey",
+        "totalCompletedMissions", "totalSquadContributions", "pulsesSent", "pulsesReceived",
+        "comebacks", "historicalWeeksWon", "unlockedBadgeIds", "updatedAt"
+      ]
+    },
+    "ClaimedTrophy": {
+      "title": "ClaimedTrophy",
+      "description": "Immutable owner-only marker ({squadId}_{weekStartKey}) proving a user claimed Squad Champion for a won week they contributed to.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string", "minLength": 19, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "squadId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekStartKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "proofDateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "reconciledLegacy": {
+          "type": "boolean",
+          "description": "True when reconciling a pre-2C.2A threshold-crossing trophy win proven by activity/trophy_{weekStartKey} without incrementing historicalWeeksWon again."
+        },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimId", "uid", "squadId", "weekStartKey", "proofDateKey", "claimedAt"]
+    },
+    "SquadWeek": {
+      "title": "SquadWeek",
+      "description": "Mon-Sun IST weekly battery state for a live squad.",
+      "type": "object",
+      "properties": {
+        "squadId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekStartKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "completedContributions": { "type": "integer", "minimum": 0, "maximum": 42 },
+        "target": { "type": "integer", "minimum": 2, "maximum": 30 },
+        "pendingNextWeekTarget": { "type": ["integer", "null"] },
+        "trophyUnlocked": { "type": "boolean" },
+        "trophyUnlockedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "squadId", "weekStartKey", "completedContributions", "target",
+        "pendingNextWeekTarget", "trophyUnlocked", "trophyUnlockedAt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SquadCredit": {
+      "title": "SquadCredit",
+      "description": "Immutable deterministic credit marker ({uid}_{dateKey}) proving a single daily contribution.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "squadId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "weekStartKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "isComeback": { "type": "boolean" },
+        "durationSec": { "type": "integer", "minimum": 60, "maximum": 1800 },
+        "creditedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "squadId", "dateKey", "weekStartKey", "isComeback", "durationSec", "creditedAt"]
+    },
+    "SquadPulse": {
+      "title": "SquadPulse",
+      "description": "Supportive preset encouragement pulse with 24h TTL and deterministic ID ({senderUid}_{dateKey}).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "squadId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderNickname": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "senderAvatarId": { "type": "string", "enum": ["lime-pulse", "moss-glow", "pine-core", "volt-spark", "sage-calm", "mint-dash"] },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientNickname": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "recipientAvatarId": { "type": "string", "enum": ["lime-pulse", "moss-glow", "pine-core", "volt-spark", "sage-calm", "mint-dash"] },
+        "messageId": { "type": "string", "enum": ["small-win", "two-minutes", "battery-glow", "steady-pace"] },
+        "messageText": { "type": "string", "maxLength": 100 },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["sent", "acknowledged"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": [
+        "id", "squadId", "senderUid", "senderNickname", "senderAvatarId",
+        "recipientUid", "recipientNickname", "recipientAvatarId",
+        "messageId", "messageText", "dateKey", "status",
+        "expiresAt", "createdAt", "acknowledgedAt"
+      ]
+    },
+    "SquadActivity": {
+      "title": "SquadActivity",
+      "description": "Immutable positive squad activity event visible only to current squad members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "squadId": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["join", "mission", "comeback", "pulse", "trophy"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorNickname": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "targetNickname": { "type": ["string", "null"], "maxLength": 24 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "squadId", "type", "actorUid", "actorNickname", "targetNickname", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private guest profile and preferences document keyed strictly by authenticated Firebase UID."
+    },
+    "/users/{userId}/dailyActivity/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyActivity" },
+      "description": "Owner-only IST-dated mission completion or rest day records."
+    },
+    "/users/{userId}/fitnessStats/{docId}": {
+      "schema": { "$ref": "#/entities/FitnessStats" },
+      "description": "Owner-only streak, totals, and achievements summary (docId = 'summary')."
+    },
+    "/users/{userId}/claimedTrophies/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimedTrophy" },
+      "description": "Immutable owner-only deterministic trophy claims keyed by {squadId}_{weekStartKey}."
+    },
+    "/squads/{squadId}": {
+      "schema": { "$ref": "#/entities/Squad" },
+      "description": "Active or closed squad metadata (no invite code or member roster exposed)."
+    },
+    "/squads/{squadId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SquadMember" },
+      "description": "Member display roster readable only by current members of the squad."
+    },
+    "/squads/{squadId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/SquadPrivateInvite" },
+      "description": "Member-only invite code pointer (docId = 'invite')."
+    },
+    "/squads/{squadId}/weeks/{weekStartKey}": {
+      "schema": { "$ref": "#/entities/SquadWeek" },
+      "description": "Member-only weekly battery aggregate and trophy status."
+    },
+    "/squads/{squadId}/weeks/{weekStartKey}/credits/{creditId}": {
+      "schema": { "$ref": "#/entities/SquadCredit" },
+      "description": "Immutable contribution markers keyed by {uid}_{dateKey}."
+    },
+    "/squads/{squadId}/pulses/{pulseId}": {
+      "schema": { "$ref": "#/entities/SquadPulse" },
+      "description": "Member-only Pass the Pulse records keyed by {senderUid}_{dateKey}."
+    },
+    "/squads/{squadId}/activity/{eventId}": {
+      "schema": { "$ref": "#/entities/SquadActivity" },
+      "description": "Immutable member-only squad activity feed."
+    },
+    "/memberships/{userId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "One active squad per user index document (get owner-only, list denied)."
+    },
+    "/squadInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/SquadInvite" },
+      "description": "Unlistable invite code lookup document for joining a squad."
+    }
+  }
+}
